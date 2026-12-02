@@ -1,0 +1,61 @@
+name: Calibre plugins
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["ebook-metadata-repair-v*", "xteink-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - run: mise run check
+      - name: Install calibre
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libopengl0 libxkbcommon0 libxcb-cursor0
+          curl --fail --location --retry 2 -o calibre.txz https://github.com/kovidgoyal/calibre/releases/download/v9.19.0/calibre-9.19.0-x86_64.txz
+          echo '35c1cbda1a2548aceeb89cb0a4be47a36025b5dc102ac046f7eaf98ba46a452d  calibre.txz' | sha256sum --check
+          sudo mkdir -p /opt/calibre
+          sudo tar -xf calibre.txz -C /opt/calibre
+      - name: Test installable ZIPs
+        id: tests
+        run: |
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            plugin=${GITHUB_REF_NAME%-v*}
+            mise run test "$plugin" --tag "$GITHUB_REF_NAME"
+            echo "zip=dist/$plugin-calibre-plugin.zip" >> "$GITHUB_OUTPUT"
+          else
+            mise run test
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: plugin
+          path: ${{ steps.tests.outputs.zip }}
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin
+          path: dist
+      - uses: softprops/action-gh-release@bf086daee56da7ada83549cda7cd1bdfa0780815 # v3.0.5
+        with:
+          files: dist/*.zip
+          fail_on_unmatched_files: true
+          make_latest: "false"

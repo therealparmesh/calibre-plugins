@@ -1,0 +1,4 @@
+target-version = "py311"
+
+[lint]
+extend-select = ["UP034", "RUF100"]
